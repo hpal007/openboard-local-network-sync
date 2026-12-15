@@ -216,7 +216,11 @@ impl Service {
             {
                 let _ = daemon.register(info.enable_addr_auto());
             }
-            let Ok(events) = daemon.browse(SERVICE) else { continue };
+            let Ok(events) = daemon.browse(SERVICE) else {
+                let _ = daemon.shutdown();
+                std::thread::sleep(Duration::from_secs(10));
+                continue;
+            };
             while started.elapsed() < Duration::from_secs(3600)
                 && until.is_none_or(|until| Instant::now() < until)
                 && self.key() == key
@@ -331,7 +335,11 @@ impl Service {
                 let time = Duration::from_millis(1500);
                 let stream = addresses.iter().find_map(|address| TcpStream::connect_timeout(address, time).ok());
                 let met = stream.and_then(|stream| pair::call(stream, &service.who).ok());
-                service.state().pairing.calling.remove(&id);
+                {
+                    let mut state = service.state();
+                    state.pairing.calling.remove(&id);
+                    state.pairing.codes += usize::from(met.is_some());
+                }
                 if let Some(met) = met.filter(|met| met.them.id == id) {
                     service.meet(met, true);
                 }
@@ -343,7 +351,11 @@ impl Service {
     #[cfg(test)]
     pub fn call_pairing(&self, stream: TcpStream) -> Option<()> {
         let met = pair::call(stream, &self.who).ok()?;
-        self.state().pairing.busy.insert(met.them.id.clone());
+        {
+            let mut state = self.state();
+            state.pairing.codes += 1;
+            state.pairing.busy.insert(met.them.id.clone());
+        }
         self.meet(met, true);
         Some(())
     }
@@ -362,6 +374,9 @@ impl Service {
             if (crossed && self.who.id < them.id) || (!crossed && pairing.busy.contains(&them.id)) {
                 return false;
             }
+            // Counted before this device sends its half: from then on the caller knows the code, and it
+            // could hang up and try again until the code is the one it needs.
+            pairing.codes += 1;
             pairing.busy.insert(them.id.clone());
             welcomed = Some(them.id.clone());
             true
@@ -381,7 +396,6 @@ impl Service {
         let line = candidate.line();
         {
             let mut state = self.state();
-            state.pairing.codes += 1;
             state.pairing.candidates.insert(them.id.clone(), candidate);
         }
         self.report();

@@ -4,7 +4,7 @@
 //!
 //! The caller commits to its half before it sees the other's, so nobody can steer the code: someone
 //! in between gets one guess in a million for each pair of codes. `MAX_CODES` bounds how many codes
-//! one run hands out, so trying many doesn't help either.
+//! one run hands out, counting the ones a caller hung up on, so trying many doesn't help either.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Error, Result as Io};

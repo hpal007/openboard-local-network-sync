@@ -582,6 +582,33 @@ fn one_run_hands_out_only_so_many_codes() {
     assert_eq!((0..MAX_CODES + 3).filter(|_| knock()).count(), MAX_CODES);
 }
 
+/// A caller knows the code once it has the other's half. One that hangs up then, to try again until
+/// the code is the one it needs, uses up the codes just the same.
+#[test]
+fn hanging_up_before_the_code_shows_uses_one_up() {
+    use std::io::{Read, Write};
+    let folder = folder();
+    let mac = unpaired(&folder, "mac");
+    let peek_and_leave = || {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let mac = mac.clone();
+        let answering = std::thread::spawn(move || mac.answer_pairing(listener.accept().unwrap().0));
+        let commit = json!({ "who": Who::new(&crate::random_name(), "guess"), "hash": vec![0; 32] }).to_string();
+        stream.write_all(&[pair::MAGIC, &(commit.len() as u32).to_be_bytes()[..], commit.as_bytes()].concat()).unwrap();
+        let mut frame = || {
+            let mut length = [0u8; 4];
+            stream.read_exact(&mut length)?;
+            stream.read_exact(&mut vec![0u8; u32::from_be_bytes(length) as usize])
+        };
+        let got_its_half = frame().and_then(|()| frame()).is_ok();
+        drop(stream);
+        answering.join().unwrap();
+        got_its_half
+    };
+    assert_eq!((0..MAX_CODES + 3).filter(|_| peek_and_leave()).count(), MAX_CODES);
+}
+
 #[test]
 fn a_name_cannot_pass_for_a_code() {
     assert_eq!(Who::new("1", "Sam’s MacBook Air").name, "Sam’s MacBook Air");
