@@ -1,16 +1,14 @@
 {
   "id": "device-sync",
   "name": "Local Network Sync",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "author": "Harishchandra Pal",
   "run": {"macos": "bin/device-sync", "linux": "bin/device-sync"},
   "mode": "always",
   "permissions": ["read", "apply", "network"],
   "check": true,
   "settings": [
-    {"key": "pair", "label": "Pair with", "type": "choice", "options_from": "devices", "help": "Syncs this board directly with your own devices: on the same Wi-Fi or local network, or over your Tailscale. No server or cloud. Turn this on on both devices, press the refresh button, and pick the other one on both, if it has the same code on each. Choose None to unpair this device."},
-    {"key": "device_name", "label": "This device's name", "type": "text", "help": "Shown to your other devices. The computer's name if left empty."},
-    {"key": "other_devices", "label": "Other devices", "type": "list", "help": "Names or addresses to try besides the ones found on this network and on Tailscale, one per line."}
+    {"key": "pair", "label": "Pair with", "type": "choice", "options_from": "devices", "help": "Syncs with your own devices on the same network or over Tailscale, with no server. Press refresh and pick the other device on both, if the codes match. None unpairs."}
   ],
   "contract": 1
 }

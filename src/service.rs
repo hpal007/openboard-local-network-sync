@@ -1,7 +1,7 @@
 //! Finding the other devices, pairing with them, answering them, and the rounds of sync.
 
 use std::collections::{HashMap, HashSet};
-use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -68,7 +68,7 @@ struct State {
     cannot_listen: Option<String>,
     /// The connector was updated: another folder is in its place.
     replaced: bool,
-    said: String,
+    said: Value,
 }
 
 pub struct Service {
@@ -77,7 +77,6 @@ pub struct Service {
     folder: PathBuf,
     who: Who,
     me: Hello,
-    others: Vec<String>,
     state: Mutex<State>,
     signal: Condvar,
     started: Instant,
@@ -86,18 +85,12 @@ pub struct Service {
 impl Service {
     /// `folder` is the connector's own, where OpenBoard keeps its settings; `picked` the one for
     /// Pair with.
-    pub fn new(
-        board: Board,
-        folder: &Path,
-        name: &str,
-        picked: &str,
-        others: Vec<String>,
-    ) -> Result<Arc<Self>, String> {
+    pub fn new(board: Board, folder: &Path, name: &str, picked: &str) -> Result<Arc<Self>, String> {
         let (run, keep) = (random_name(), Keep::new(&board.device, folder));
         let (me, who) = (Hello::new(&board, name, &run), Who::new(&run, name));
         let state = State { key: keep.load()?, picked: picked.into(), ..State::default() };
         let (state, signal, folder) = (Mutex::new(state), Condvar::new(), folder.to_path_buf());
-        Ok(Arc::new(Self { board, keep, folder, who, me, others, state, signal, started: Instant::now() }))
+        Ok(Arc::new(Self { board, keep, folder, who, me, state, signal, started: Instant::now() }))
     }
 
     pub fn key(&self) -> Option<SyncKey> {
@@ -137,9 +130,13 @@ impl Service {
     fn report(&self) {
         let mut state = self.state();
         let line = status(&state, self.started.elapsed());
-        if line != state.said {
-            say(json!({ "status": line }));
-            state.said = line;
+        // OpenBoard spins beside a running connector unless it has a progress. This one always runs, so
+        // it shows a bar that stays still: full while in sync, empty while not connected.
+        let progress = if in_sync(&state) { 1 } else { 0 };
+        let said = json!({ "status": line, "progress": progress });
+        if said != state.said {
+            say(said.clone());
+            state.said = said;
         }
     }
 
@@ -486,7 +483,7 @@ impl Service {
         let mut seen = self.board.tip().unwrap_or_default();
         let mut changed: Option<Instant> = None;
         let mut last: Option<Instant> = None;
-        let mut tailnet: Option<(Instant, Vec<IpAddr>)> = None;
+        let mut tailnet: Option<(Instant, Vec<SocketAddr>)> = None;
         loop {
             let woken = {
                 let wait = Duration::from_secs(1);
@@ -523,20 +520,13 @@ impl Service {
     }
 
     /// Calls every device found. Returns how many synced.
-    pub fn round(&self, tailnet: &[IpAddr]) -> usize {
+    pub fn round(&self, tailnet: &[SocketAddr]) -> usize {
         let Some(key) = self.key() else { return 0 };
         let mut addresses: Vec<SocketAddr> = Vec::new();
         for nearby in self.state().nearby.values().filter(|nearby| key.tag(&nearby.salt) == nearby.tag) {
             addresses.extend(&nearby.addresses);
         }
-        addresses.extend(tailnet.iter().map(|ip| SocketAddr::new(*ip, PORT)));
-        for typed in &self.others {
-            let found = typed.to_socket_addrs().or_else(|_| (typed.as_str(), PORT).to_socket_addrs());
-            match found.ok().and_then(|mut all| all.next()) {
-                Some(address) => addresses.push(address),
-                None => log(&format!("{typed}: not found")),
-            }
-        }
+        addresses.extend(tailnet);
         {
             // Entries that accept and then stall only get the time left after devices known to answer.
             let state = self.state();
@@ -563,7 +553,7 @@ impl Service {
                 Ok(_) => {}
                 Err(Failure { them: Some(them), error, .. }) => self.record(&them.device, &them.name, Some(error)),
                 Err(failure) => {
-                    blocked |= failure.kind == Some(NO_ROUTE) && !tailnet.contains(&address.ip());
+                    blocked |= failure.kind == Some(NO_ROUTE) && !tailnet.contains(&address);
                     self.state().answered.remove(&address);
                 }
             }
@@ -718,6 +708,17 @@ fn names<'a>(peers: impl Iterator<Item = &'a Peer>) -> String {
     names.join(", ")
 }
 
+fn is_recent(peer: &Peer) -> bool {
+    peer.synced.is_some_and(|at| at.elapsed() < ROUND_EVERY * 6)
+}
+
+/// Whether a device synced lately and none has a problem.
+fn in_sync(state: &State) -> bool {
+    state.key.is_some()
+        && state.peers.values().any(is_recent)
+        && state.peers.values().all(|peer| peer.problem.is_none())
+}
+
 fn status(state: &State, running: Duration) -> String {
     let mut parts = pairing_status(state);
     if state.key.is_none() {
@@ -729,8 +730,7 @@ fn status(state: &State, running: Duration) -> String {
     let well = || state.peers.values().filter(|peer| peer.problem.is_none());
     if well().next().is_some() {
         // No time in it: each new line is stored, and OpenBoard shows when the connector ran.
-        let recent = |peer: &&Peer| peer.synced.is_some_and(|at| at.elapsed() < ROUND_EVERY * 6);
-        let (now, away): (Vec<&Peer>, Vec<&Peer>) = well().partition(|peer| recent(peer));
+        let (now, away): (Vec<&Peer>, Vec<&Peer>) = well().partition(|peer| is_recent(peer));
         if !now.is_empty() {
             parts.push(format!("In sync with {}", names(now.into_iter())));
         }
@@ -793,7 +793,7 @@ fn parent() -> u32 {
 }
 
 /// This person's other devices on Tailscale that are online, if it's installed and running.
-fn tailscale() -> Option<Vec<IpAddr>> {
+fn tailscale() -> Option<Vec<SocketAddr>> {
     let places = [
         "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
         "/opt/homebrew/bin/tailscale",
@@ -803,7 +803,8 @@ fn tailscale() -> Option<Vec<IpAddr>> {
     ];
     places.iter().filter(|place| std::path::Path::new(place).exists()).find_map(|place| {
         let output = Command::new(place).args(["status", "--json"]).output().ok().filter(|o| o.status.success())?;
-        Some(own_devices(&serde_json::from_slice(&output.stdout).ok()?))
+        let devices = own_devices(&serde_json::from_slice(&output.stdout).ok()?);
+        Some(devices.into_iter().map(|ip| (ip, PORT).into()).collect())
     })
 }
 

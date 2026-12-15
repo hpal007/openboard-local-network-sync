@@ -83,15 +83,11 @@ fn set_up() -> Result<std::sync::Arc<Service>, Problem> {
     std::io::stdin().read_to_string(&mut input).map_err(|e| (e.to_string(), None))?;
     let input: Value = serde_json::from_str(&input).unwrap_or_default();
     let settings = &input["settings"];
-    let others = settings["other_devices"].as_array().into_iter().flatten();
-    let others = others.filter_map(|other| Some(other.as_str()?.trim().to_string())).filter(|o| !o.is_empty());
-    let name = settings["device_name"].as_str().map(str::trim).filter(|name| !name.is_empty());
-    let name = name.map_or_else(computer_name, str::to_string);
     let place = |variable| std::env::var_os(variable).ok_or_else(|| (format!("{variable} isn't set."), None));
     let board = Board::open(place("OPENBOARD")?.into(), place("OPENBOARD_STORE")?.into()).map_err(|e| (e, None))?;
     let picked = settings["pair"].as_str().unwrap_or_default();
     let folder = std::env::current_dir().map_err(|e| (e.to_string(), None))?;
-    Service::new(board, &folder, &name, picked, others.collect()).map_err(|e| (e, None))
+    Service::new(board, &folder, &computer_name(), picked).map_err(|e| (e, None))
 }
 
 fn computer_name() -> String {

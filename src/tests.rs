@@ -406,22 +406,21 @@ fn a_second_call_in_one_round_ends_quietly() {
 
 /// The whole service, as OpenBoard runs it, minus Bonjour and Tailscale.
 #[test]
-fn a_round_calls_the_devices_typed_in_settings() {
+fn a_round_calls_the_devices_found() {
     let folder = folder();
     let (mac, air) = (Device::new(&folder, "mac"), Device::new(&folder, "air"));
     mac.import(&sample());
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap().to_string();
+    let address = listener.local_addr().unwrap();
     let open = |device: &Device| Board::open(openboard(), device.store.clone()).unwrap();
     for name in ["mac", "air"] {
         Keep::new("", &folder.join(name)).save(&key()).unwrap();
     }
-    let answering = Service::new(open(&air), &folder.join("air"), "air", "picked", Vec::new()).unwrap();
+    let answering = Service::new(open(&air), &folder.join("air"), "air", "picked").unwrap();
     std::thread::spawn(move || answering.serve(listener));
-    let others = vec![address, "no-such-device.invalid".into()];
-    let calling = Service::new(open(&mac), &folder.join("mac"), "mac", "picked", others).unwrap();
+    let calling = Service::new(open(&mac), &folder.join("mac"), "mac", "picked").unwrap();
     for _ in 0..4 {
-        assert_eq!(calling.round(&[]), 1);
+        assert_eq!(calling.round(&[address]), 1);
     }
     assert_same(&[&mac, &air]);
 }
@@ -429,7 +428,7 @@ fn a_round_calls_the_devices_typed_in_settings() {
 fn unpaired(folder: &Path, name: &str) -> Arc<Service> {
     let device = Device::new(folder, name);
     let board = Board::open(openboard(), device.store.clone()).unwrap();
-    Service::new(board, &folder.join(name), name, "", Vec::new()).unwrap()
+    Service::new(board, &folder.join(name), name, "").unwrap()
 }
 
 /// Connects two devices for pairing, as when one finds the other on the network.
