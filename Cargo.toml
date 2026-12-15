@@ -1,0 +1,20 @@
+[package]
+name = "device-sync"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "An OpenBoard connector that syncs boards between your own devices, directly."
+
+[dependencies]
+chacha20poly1305 = "0.10"
+getrandom = "0.3"
+mdns-sd = "0.22.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

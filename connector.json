@@ -1,0 +1,20 @@
+{
+  "id": "device-sync",
+  "name": "Device Sync",
+  "version": "0.1.0",
+  "author": "Harishchandra Pal",
+  "run": { "macos": "bin/device-sync", "linux": "bin/device-sync" },
+  "mode": "always",
+  "permissions": ["read", "apply", "network"],
+  "check": true,
+  "settings": [
+    { "key": "key", "label": "Sync key", "type": "secret", "required": true,
+      "help": "The same key on every device. On the first one, choose Copy New Key and paste it here. Anyone with the key can read your projects." },
+    { "key": "device_name", "label": "This device's name", "type": "text",
+      "help": "Shown to your other devices. The computer's name if left empty." },
+    { "key": "other_devices", "label": "Other devices", "type": "list",
+      "help": "Names or addresses to try besides the ones found on this network and on Tailscale, one per line." }
+  ],
+  "actions": [{ "id": "new-key", "label": "Copy New Key" }],
+  "contract": 1
+}
