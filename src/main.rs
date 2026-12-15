@@ -1,22 +1,23 @@
 //! Local Network Sync: an OpenBoard connector that keeps a board the same on a person's own devices. They
 //! find each other on the local network or over Tailscale and swap changes directly, encrypted with
-//! a key they share. No account and no server. See README.md.
+//! a key they make when they are paired. No account and no server. See README.md.
 
 mod board;
+mod keep;
 mod key;
+mod pair;
 mod service;
 #[cfg(test)]
 mod tests;
 mod wire;
 
-use std::io::{Read, Write};
-use std::process::{Command, ExitCode, Stdio};
+use std::io::Read;
+use std::process::{Command, ExitCode};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
 use board::Board;
-use key::SyncKey;
 use service::Service;
 
 /// A line for OpenBoard (a status, an error).
@@ -56,9 +57,14 @@ fn main() -> ExitCode {
             say(json!({ "ok": ok, "message": message }));
             return ExitCode::SUCCESS;
         }
-        ["action", "new-key"] => copy_new_key().map_err(|e| (e, None)),
-        ["new-key"] => SyncKey::generate().map(|key| println!("{}", key.display())).map_err(|e| (e, None)),
-        _ => Err(("OpenBoard runs this. To make a key by hand: device-sync new-key".into(), None)),
+        ["options", "devices"] => {
+            let folder = std::env::current_dir().map_err(|e| e.to_string());
+            folder.and_then(|folder| service::menu(&folder)).map_err(|e| (e, None)).map(|lines| {
+                let options: Vec<Value> = lines.iter().map(|line| json!({ "value": line, "label": line })).collect();
+                say(json!({ "options": options }));
+            })
+        }
+        _ => Err(("OpenBoard runs this: run, check, or options devices.".into(), None)),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -77,14 +83,15 @@ fn set_up() -> Result<std::sync::Arc<Service>, Problem> {
     std::io::stdin().read_to_string(&mut input).map_err(|e| (e.to_string(), None))?;
     let input: Value = serde_json::from_str(&input).unwrap_or_default();
     let settings = &input["settings"];
-    let key = SyncKey::parse(settings["key"].as_str().unwrap_or_default()).map_err(|e| (e, Some("key")))?;
     let others = settings["other_devices"].as_array().into_iter().flatten();
     let others = others.filter_map(|other| Some(other.as_str()?.trim().to_string())).filter(|o| !o.is_empty());
     let name = settings["device_name"].as_str().map(str::trim).filter(|name| !name.is_empty());
     let name = name.map_or_else(computer_name, str::to_string);
     let place = |variable| std::env::var_os(variable).ok_or_else(|| (format!("{variable} isn't set."), None));
     let board = Board::open(place("OPENBOARD")?.into(), place("OPENBOARD_STORE")?.into()).map_err(|e| (e, None))?;
-    Ok(Service::new(board, key, &name, others.collect()))
+    let picked = settings["pair"].as_str().unwrap_or_default();
+    let folder = std::env::current_dir().map_err(|e| (e.to_string(), None))?;
+    Service::new(board, &folder, &name, picked, others.collect()).map_err(|e| (e, None))
 }
 
 fn computer_name() -> String {
@@ -96,20 +103,4 @@ fn computer_name() -> String {
         .or_else(|| std::fs::read_to_string("/etc/hostname").ok().map(|name| name.trim().to_string()))
         .or_else(|| ask("hostname", &[]))
         .unwrap_or_else(|| "A device".into())
-}
-
-/// Puts a new key on the clipboard. It isn't printed: what a connector says is kept in a file.
-fn copy_new_key() -> Result<(), String> {
-    let key = SyncKey::generate()?.display();
-    for (program, args) in [("pbcopy", &[][..]), ("wl-copy", &[]), ("xclip", &["-selection", "clipboard"])] {
-        let Ok(mut child) = Command::new(program).args(args).stdin(Stdio::piped()).spawn() else { continue };
-        let sent = child.stdin.take().is_some_and(|mut stdin| stdin.write_all(key.as_bytes()).is_ok());
-        if sent && child.wait().is_ok_and(|status| status.success()) {
-            say(
-                json!({ "status": "A new key is on the clipboard. Paste it as the sync key here and on your other devices." }),
-            );
-            return Ok(());
-        }
-    }
-    Err("No clipboard here. Run `device-sync new-key` in a terminal instead.".into())
 }

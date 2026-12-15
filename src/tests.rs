@@ -6,11 +6,14 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
 use crate::board::Board;
+use crate::keep::Keep;
 use crate::key::SyncKey;
+use crate::pair::{self, MAX_CODES, Met, Say, Who};
 use crate::service::{Service, own_devices};
 use crate::wire::{self, Failure, Hello, Outcome};
 
@@ -410,13 +413,183 @@ fn a_round_calls_the_devices_typed_in_settings() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let open = |device: &Device| Board::open(openboard(), device.store.clone()).unwrap();
-    let answering = Service::new(open(&air), key(), "air", Vec::new());
+    for name in ["mac", "air"] {
+        Keep::new("", &folder.join(name)).save(&key()).unwrap();
+    }
+    let answering = Service::new(open(&air), &folder.join("air"), "air", "picked", Vec::new()).unwrap();
     std::thread::spawn(move || answering.serve(listener));
-    let calling = Service::new(open(&mac), key(), "mac", vec![address, "no-such-device.invalid".into()]);
+    let others = vec![address, "no-such-device.invalid".into()];
+    let calling = Service::new(open(&mac), &folder.join("mac"), "mac", "picked", others).unwrap();
     for _ in 0..4 {
         assert_eq!(calling.round(&[]), 1);
     }
     assert_same(&[&mac, &air]);
+}
+
+fn unpaired(folder: &Path, name: &str) -> Arc<Service> {
+    let device = Device::new(folder, name);
+    let board = Board::open(openboard(), device.store.clone()).unwrap();
+    Service::new(board, &folder.join(name), name, "", Vec::new()).unwrap()
+}
+
+/// Connects two devices for pairing, as when one finds the other on the network.
+fn meet(caller: &Arc<Service>, answerer: &Arc<Service>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (caller, answerer) = (caller.clone(), answerer.clone());
+    std::thread::spawn(move || answerer.answer_pairing(listener.accept().unwrap().0));
+    std::thread::spawn(move || caller.call_pairing(stream));
+}
+
+#[track_caller]
+fn wait(what: &str, ready: impl Fn() -> bool) {
+    let started = std::time::Instant::now();
+    while !ready() {
+        assert!(started.elapsed() < Duration::from_secs(10), "still waiting: {what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Both pick each other once both menus show it. Returns the two lines.
+fn pair_up(caller: &Arc<Service>, answerer: &Arc<Service>) -> [String; 2] {
+    meet(caller, answerer);
+    wait("both menus", || !caller.lines().is_empty() && !answerer.lines().is_empty());
+    let lines = [caller.lines().remove(0), answerer.lines().remove(0)];
+    caller.pick(lines[0].clone());
+    answerer.pick(lines[1].clone());
+    wait("the key on both", || caller.key().is_some() && caller.key() == answerer.key());
+    lines
+}
+
+#[test]
+fn two_devices_pair_once_both_people_picked() {
+    let folder = folder();
+    let (mac, air) = (unpaired(&folder, "mac"), unpaired(&folder, "air"));
+    meet(&mac, &air);
+    wait("both menus", || !mac.lines().is_empty() && !air.lines().is_empty());
+    let (on_mac, on_air) = (mac.lines().remove(0), air.lines().remove(0));
+    assert_eq!(on_mac[..7], on_air[..7], "one code on both");
+    assert!(on_mac.ends_with(" · air") && on_air.ends_with(" · mac"));
+
+    mac.pick(on_mac);
+    std::thread::sleep(Duration::from_millis(1600));
+    assert!(mac.key().is_none() && air.key().is_none(), "one pick isn't enough");
+    air.pick(on_air);
+    wait("the key on both", || mac.key().is_some() && mac.key() == air.key());
+
+    // It's kept for the next start, until None is picked.
+    let again = Keep::new("", &folder.join("air"));
+    assert_eq!(again.load().unwrap(), mac.key());
+    air.pick(String::new());
+    assert!(air.key().is_none() && again.load().unwrap().is_none());
+}
+
+#[test]
+fn a_third_device_joins_and_gets_the_same_key() {
+    let folder = folder();
+    let [mac, air, mini] = ["mac", "air", "mini"].map(|name| unpaired(&folder, name));
+    pair_up(&mac, &air);
+    let key = mac.key();
+    pair_up(&mac, &mini);
+    assert!(key.is_some() && mini.key() == key && mac.key() == key && air.key() == key);
+
+    // A paired device doesn't answer: its name stays private.
+    let stranger = unpaired(&folder, "stranger");
+    meet(&stranger, &mac);
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(stranger.lines().is_empty() && mac.lines().is_empty());
+}
+
+/// Someone between the two pairs with each and takes the other's name. The codes differ, so the
+/// person sees it, and nothing goes over before both picked.
+#[test]
+fn someone_in_between_shows_different_codes_and_gets_nothing() {
+    let folder = folder();
+    let (mac, air) = (unpaired(&folder, "mac"), unpaired(&folder, "air"));
+    let pretend = |victim: &Arc<Service>, name: &str| -> Met {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let victim = victim.clone();
+        std::thread::spawn(move || victim.answer_pairing(listener.accept().unwrap().0));
+        pair::call(stream, &Who::new(&crate::random_name(), name)).unwrap()
+    };
+    let (mut to_mac, to_air) = (pretend(&mac, "air"), pretend(&air, "mac"));
+    wait("both menus", || !mac.lines().is_empty() && !air.lines().is_empty());
+    assert_ne!(to_mac.code, to_air.code);
+
+    // It says it was picked and pushes a key of its own: not taken, and none is sent.
+    for has_key in [false, true] {
+        to_mac.channel.allow(Duration::from_secs(5));
+        to_mac.channel.write(&Say { chosen: true, has_key, ..Say::default() }).unwrap();
+        let said: Say = to_mac.channel.read().unwrap();
+        assert!(!said.chosen && said.key.is_none());
+    }
+    let mine = Some(key().display());
+    to_mac.channel.write(&Say { chosen: true, has_key: true, key: mine, done: false }).unwrap();
+    wait("the connection to end", || mac.lines().is_empty());
+    assert!(mac.key().is_none());
+}
+
+/// The caller can't swap its half after it saw the other's, to steer the code.
+#[test]
+fn a_caller_is_held_to_its_first_half() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    // A relay that changes one byte of the caller's half, sent after the commitment.
+    let front = TcpListener::bind("127.0.0.1:0").unwrap();
+    let entry = front.local_addr().unwrap();
+    let answered = std::thread::spawn(move || {
+        pair::answer(listener.accept().unwrap().0, &Who::new("b", "air"), |_| true).map(|met| met.code)
+    });
+    std::thread::spawn(move || pair::call(TcpStream::connect(entry).unwrap(), &Who::new("a", "mac")).is_ok());
+    let (mut caller, mut answerer) = (front.accept().unwrap().0, TcpStream::connect(address).unwrap());
+    let frame = |from: &mut TcpStream| {
+        let mut length = [0u8; 4];
+        std::io::Read::read_exact(from, &mut length).unwrap();
+        let mut body = vec![0u8; u32::from_be_bytes(length) as usize];
+        std::io::Read::read_exact(from, &mut body).unwrap();
+        (length, body)
+    };
+    let pass = |to: &mut TcpStream, (length, body): ([u8; 4], Vec<u8>)| {
+        std::io::Write::write_all(to, &[&length[..], &body].concat()).unwrap();
+    };
+    let mut magic = [0u8; 8];
+    std::io::Read::read_exact(&mut caller, &mut magic).unwrap();
+    std::io::Write::write_all(&mut answerer, &magic).unwrap();
+    pass(&mut answerer, frame(&mut caller));
+    pass(&mut caller, frame(&mut answerer));
+    pass(&mut caller, frame(&mut answerer));
+    let (_, half) = frame(&mut caller);
+    let mut half: Value = serde_json::from_slice(&half).unwrap();
+    half["nonce"][0] = json!((half["nonce"][0].as_u64().unwrap() + 1) % 256);
+    let half = half.to_string().into_bytes();
+    pass(&mut answerer, ((half.len() as u32).to_be_bytes(), half));
+    assert_eq!(answered.join().unwrap().unwrap_err().to_string(), "changed its half");
+}
+
+#[test]
+fn one_run_hands_out_only_so_many_codes() {
+    let folder = folder();
+    let mac = unpaired(&folder, "mac");
+    let knock = || {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let mac = mac.clone();
+        let answering = std::thread::spawn(move || mac.answer_pairing(listener.accept().unwrap().0));
+        let met = pair::call(stream, &Who::new(&crate::random_name(), "guess")).is_ok();
+        answering.join().unwrap();
+        met
+    };
+    assert_eq!((0..MAX_CODES + 3).filter(|_| knock()).count(), MAX_CODES);
+}
+
+#[test]
+fn a_name_cannot_pass_for_a_code() {
+    assert_eq!(Who::new("1", "Sam’s MacBook Air").name, "Sam’s MacBook Air");
+    assert_eq!(Who::new("1", "studio007").name, "studio007");
+    assert_eq!(Who::new("1", "Air · 482 913").name, "Air");
+    assert_eq!(Who::new("1", "a\u{202e}b\n").name, "ab");
+    assert_eq!(Who::new("1", "\n").name, "A device");
 }
 
 /// Random edits and random meetings: whatever happens, the devices end up the same. Two devices

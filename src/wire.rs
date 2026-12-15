@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::board::{Batch, Board, Taken, Want};
 use crate::key::SyncKey;
 
-const MAGIC: &[u8; 8] = b"OBDSYNC1";
+pub const MAGIC: &[u8; 8] = b"OBDSYNC1";
 /// Bump when a message changes: devices on different versions say to update instead of syncing.
 const PROTOCOL: u32 = 1;
 /// The largest message before the other device has proven it has the key, and after.
@@ -28,7 +28,7 @@ const MESSAGE_TIME: Duration = Duration::from_secs(60);
 /// An encrypted connection. Each message is a length and a sealed body; a wrong key fails the
 /// first one. Until the other side proves it has the key, messages are small and everything must
 /// finish within `HANDSHAKE`, so a stranger that trickles bytes is cut off.
-struct Channel {
+pub struct Channel {
     stream: TcpStream,
     send: ChaCha20Poly1305,
     recv: ChaCha20Poly1305,
@@ -91,7 +91,7 @@ fn time_left(deadline: Instant) -> Io<Duration> {
 }
 
 /// Fills `buf` before `deadline`, however slowly the bytes come.
-fn read_by(stream: &mut TcpStream, buf: &mut [u8], deadline: Instant) -> Io<()> {
+pub fn read_by(stream: &mut TcpStream, buf: &mut [u8], deadline: Instant) -> Io<()> {
     let mut filled = 0;
     while filled < buf.len() {
         stream.set_read_timeout(Some(time_left(deadline)?))?;
@@ -105,7 +105,7 @@ fn read_by(stream: &mut TcpStream, buf: &mut [u8], deadline: Instant) -> Io<()> 
     Ok(())
 }
 
-fn write_by(stream: &mut TcpStream, mut buf: &[u8], deadline: Instant) -> Io<()> {
+pub fn write_by(stream: &mut TcpStream, mut buf: &[u8], deadline: Instant) -> Io<()> {
     while !buf.is_empty() {
         stream.set_write_timeout(Some(time_left(deadline)?))?;
         match stream.write(buf) {
@@ -119,6 +119,16 @@ fn write_by(stream: &mut TcpStream, mut buf: &[u8], deadline: Instant) -> Io<()>
 }
 
 impl Channel {
+    /// For pairing, where the two devices made the keys themselves. Messages stay small.
+    pub fn with_keys(stream: TcpStream, send: ChaCha20Poly1305, recv: ChaCha20Poly1305) -> Self {
+        Self { stream, send, recv, sent: 0, received: 0, deadline: Instant::now(), trusted: false }
+    }
+
+    /// How long the next messages may take.
+    pub fn allow(&mut self, time: Duration) {
+        self.deadline = Instant::now() + time;
+    }
+
     /// Each side sends 16 random bytes; with the shared key they make this connection's two keys.
     fn open(mut stream: TcpStream, key: &SyncKey, calling: bool) -> Io<Self> {
         let deadline = Instant::now() + HANDSHAKE;
@@ -181,11 +191,11 @@ impl Channel {
         body.map_err(|_| other("a different sync key"))
     }
 
-    fn write<T: Serialize>(&mut self, message: &T) -> Io<()> {
+    pub fn write<T: Serialize>(&mut self, message: &T) -> Io<()> {
         self.write_raw(&serde_json::to_vec(message)?)
     }
 
-    fn read<T: DeserializeOwned>(&mut self) -> Io<T> {
+    pub fn read<T: DeserializeOwned>(&mut self) -> Io<T> {
         Ok(serde_json::from_slice(&self.read_raw()?)?)
     }
 

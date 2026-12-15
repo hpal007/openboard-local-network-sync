@@ -10,10 +10,13 @@ Works on macOS. It should build on Linux, which hasn't been tried. Not for Windo
 
 1. Build it (needs Rust): `./build.sh`
 2. Add it on each device: `openboard connector add dist/device-sync`, or in Settings › Connectors.
-3. On the first device choose **Copy New Key**, paste it as the sync key, and turn the connector on.
-4. On the others, paste the same key and turn it on.
-5. If macOS asks whether OpenBoard may find devices on your local network, allow it. You can change it
-   in System Settings › Privacy & Security › Local Network.
+3. Turn it on, on both devices. If macOS asks whether OpenBoard may find devices on your local
+   network, allow it. You can change it in System Settings › Privacy & Security › Local Network.
+4. On each device, press the refresh button beside **Pair with** and pick the other one. Pick it only
+   if it has the same six-digit code on both.
+
+Devices have to be on the same network to pair; after that they also sync over Tailscale. To add a
+third, pair it with any one that's paired already. Choose **None** to unpair a device.
 
 The connector shows as running all the time: it waits for edits and uses next to nothing. **Stop** only
 restarts it (OpenBoard starts an always-on connector again); to stop syncing, turn its **On** switch off.
@@ -34,10 +37,16 @@ lost stays in the task's History. So a title changed here and notes changed ther
 
 - Devices prove they have the key before anything about your board is read or sent, and everything is
   encrypted with it (ChaCha20-Poly1305, new keys for each connection).
-- On the network they announce only a random name and a hash that changes every hour.
+- Paired devices announce only a random name and a hash that changes every hour.
 - On Tailscale it calls only your own devices: not a coworker's, not a shared one, not a tagged server.
-- Anyone with the key can read and change your board. OpenBoard keeps it in the Keychain. If it gets
-  out, make a new one and paste it on every device.
+- The key is made when two devices pair and never shown. Nobody on the network can pair with your
+  device unless you pick them. Someone who puts themselves between your devices shows a different code
+  on each.
+- While a device isn't paired, others on the same network that also run this can see its name. Once
+  paired, they can't.
+- Anyone with the key can read and change your board. It's kept in an item of its own in the Keychain.
+  Choosing None removes it from that device only; to lock a lost device out, choose None on all the
+  others and pair them again.
 - Old traffic isn't protected if the key gets out later: someone who recorded it could then read it.
 
 It listens on TCP port 47322.
