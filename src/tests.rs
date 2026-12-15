@@ -368,8 +368,7 @@ fn a_copy_of_the_board_and_one_put_back_from_a_backup_are_named() {
     settle(&[&mac, &air]);
 
     let copy = Device::at(backup.clone(), "copy");
-    let (called, _) = exchange_with(&mac, &copy, &key(), &key());
-    assert!(called.unwrap_err().error.contains("is a copy"));
+    assert!(copy.hello().problem(&mac.hello()).unwrap().contains("is a copy"));
 
     // The backup stands in for the Mac now, and makes a change that takes a number used before.
     copy.do_(&["add", "WEB", "Made on the backup"]);
@@ -377,6 +376,15 @@ fn a_copy_of_the_board_and_one_put_back_from_a_backup_are_named() {
     let (called, answered) = exchange_with(&copy, &air, &key(), &key());
     assert!(called.is_err() || answered.is_err(), "{called:?} {answered:?}");
     assert_eq!(air.seen(), before);
+}
+
+/// Test Connection runs beside the connector that's on, and finds it on the network too.
+#[test]
+fn a_check_that_reaches_this_device_itself_is_no_problem() {
+    let mac = Device::new(&folder(), "mac");
+    let check = Device::at(mac.store.clone(), "mac");
+    let (called, answered) = exchange_with(&check, &mac, &key(), &key());
+    assert!(matches!((&called, &answered), (Ok(Outcome::Myself), Ok(Outcome::Myself))), "{called:?} {answered:?}");
 }
 
 #[test]

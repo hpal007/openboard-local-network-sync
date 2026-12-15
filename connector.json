@@ -1,7 +1,7 @@
 {
   "id": "device-sync",
-  "name": "Device Sync",
-  "version": "0.1.0",
+  "name": "Local Network Sync",
+  "version": "0.1.1",
   "author": "Harishchandra Pal",
   "run": { "macos": "bin/device-sync", "linux": "bin/device-sync" },
   "mode": "always",
@@ -9,7 +9,7 @@
   "check": true,
   "settings": [
     { "key": "key", "label": "Sync key", "type": "secret", "required": true,
-      "help": "The same key on every device. On the first one, choose Copy New Key and paste it here. Anyone with the key can read your projects." },
+      "help": "Syncs this board directly with your own devices on the same Wi-Fi or local network, or on your Tailscale. No server or cloud. Use the same key on every device: on the first one, choose Copy New Key and paste it here. Anyone with the key can read your projects." },
     { "key": "device_name", "label": "This device's name", "type": "text",
       "help": "Shown to your other devices. The computer's name if left empty." },
     { "key": "other_devices", "label": "Other devices", "type": "list",

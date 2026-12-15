@@ -56,12 +56,12 @@ impl Hello {
     }
 
     /// Why these two can't sync, to show beside the other device's name.
-    fn problem(&self, me: &Hello) -> Option<String> {
+    pub fn problem(&self, me: &Hello) -> Option<String> {
         let older = |theirs_is_newer| if theirs_is_newer { "this device" } else { &self.name };
         if self.device == me.device {
             Some("Its board is a copy of this one, with the same device id. See the README.".into())
         } else if self.protocol != me.protocol {
-            Some(format!("Update Device Sync on {}.", older(self.protocol > me.protocol)))
+            Some(format!("Update Local Network Sync on {}.", older(self.protocol > me.protocol)))
         } else if self.format != me.format {
             Some(format!("Update OpenBoard on {}.", older(self.format > me.format)))
         } else {
@@ -130,7 +130,7 @@ impl Channel {
         }
         read_by(&mut stream, &mut theirs, deadline)?;
         if theirs[..8] != *MAGIC {
-            return Err(other("not Device Sync"));
+            return Err(other("not Local Network Sync"));
         }
         if !calling {
             write_by(&mut stream, &mine, deadline)?;
@@ -140,6 +140,14 @@ impl Channel {
         let down = key.session_key(b"device-sync down", client, server);
         let (send, recv) = if calling { (up, down) } else { (down, up) };
         Ok(Self { stream, send, recv, sent: 0, received: 0, deadline, trusted: false })
+    }
+
+    /// Whether both ends are this device: this very run, or Test Connection reaching the run that's on.
+    /// A copy of the board on another computer has the same device id, but calls from elsewhere.
+    fn reached_myself(&self, me: &Hello, them: &Hello) -> bool {
+        let ends = (self.stream.local_addr(), self.stream.peer_addr());
+        let here = matches!(ends, (Ok(local), Ok(peer)) if local.ip() == peer.ip());
+        them.run == me.run || (here && them.device == me.device)
     }
 
     fn start_message(&mut self) {
@@ -240,7 +248,7 @@ pub fn call(
     let mut channel = Channel::open(stream, key, true).map_err(Failure::early)?;
     channel.write(me).map_err(Failure::early)?;
     let them: Hello = channel.read().map_err(Failure::early)?;
-    if them.run == me.run {
+    if channel.reached_myself(me, &them) {
         return Ok(Outcome::Myself);
     }
     if done.contains(&them.device) {
@@ -254,7 +262,7 @@ pub fn answer(board: &Board, key: &SyncKey, me: &Hello, stream: TcpStream) -> Re
     let mut channel = Channel::open(stream, key, false).map_err(Failure::early)?;
     let them: Hello = channel.read().map_err(Failure::early)?;
     channel.write(me).map_err(Failure::early)?;
-    if them.run == me.run {
+    if channel.reached_myself(me, &them) {
         return Ok(Outcome::Myself);
     }
     exchange(board, me, them, channel, false)

@@ -1,4 +1,4 @@
-//! Device Sync: an OpenBoard connector that keeps a board the same on a person's own devices. They
+//! Local Network Sync: an OpenBoard connector that keeps a board the same on a person's own devices. They
 //! find each other on the local network or over Tailscale and swap changes directly, encrypted with
 //! a key they share. No account and no server. See README.md.
 

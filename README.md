@@ -1,4 +1,4 @@
-# Device Sync for OpenBoard
+# Local Network Sync for OpenBoard
 
 A connector that keeps [OpenBoard](https://github.com/igorsyrbu/openboard) the same on your own
 devices. They find each other on the local network or over Tailscale and swap changes directly. No
@@ -14,6 +14,9 @@ Works on macOS. It should build on Linux, which hasn't been tried. Not for Windo
 4. On the others, paste the same key and turn it on.
 5. If macOS asks whether OpenBoard may find devices on your local network, allow it. You can change it
    in System Settings › Privacy & Security › Local Network.
+
+The connector shows as running all the time: it waits for edits and uses next to nothing. **Stop** only
+restarts it (OpenBoard starts an always-on connector again); to stop syncing, turn its **On** switch off.
 
 OpenBoard has to be running for a device to sync. An edit takes about two seconds to arrive. A device
 that was off catches up when it's back. Devices needn't all be on at once: changes travel through

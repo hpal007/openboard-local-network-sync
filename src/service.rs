@@ -310,7 +310,7 @@ fn nobody(state: &State, key: &SyncKey) -> String {
     } else if state.nearby.values().any(|nearby| key.tag(&nearby.salt) != nearby.tag) {
         "A device nearby uses a different sync key.".into()
     } else {
-        "No other device found. Device Sync has to be on there, with the same key.".into()
+        "No other device found. Local Network Sync has to be on there, with the same key.".into()
     }
 }
 
