@@ -576,7 +576,7 @@ impl Service {
         done.len()
     }
 
-    /// For Test Connection: looks for a few seconds, calls what it finds, and says who answered.
+    /// For Validate: looks for a few seconds, calls what it finds, and says who answered.
     pub fn check(self: &Arc<Self>) -> Result<String, String> {
         let Some(key) = self.key() else {
             return Err("Not paired yet. Turn this on on both devices, press refresh under Pair with, and pick the other one on both.".into());

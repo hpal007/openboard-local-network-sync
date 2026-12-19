@@ -152,7 +152,7 @@ impl Channel {
         Ok(Self { stream, send, recv, sent: 0, received: 0, deadline, trusted: false })
     }
 
-    /// Whether both ends are this device: this very run, or Test Connection reaching the run that's on.
+    /// Whether both ends are this device: this very run, or Validate reaching the run that's on.
     /// A copy of the board on another computer has the same device id, but calls from elsewhere.
     fn reached_myself(&self, me: &Hello, them: &Hello) -> bool {
         let ends = (self.stream.local_addr(), self.stream.peer_addr());

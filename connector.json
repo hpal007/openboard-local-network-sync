@@ -1,14 +1,17 @@
 {
   "id": "device-sync",
   "name": "Local Network Sync",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "author": "Harishchandra Pal",
-  "run": {"macos": "bin/device-sync", "linux": "bin/device-sync"},
+  "homepage": "https://github.com/hpal007/openboard-local-network-sync",
+  "run": { "macos": "bin/device-sync", "linux": "bin/device-sync" },
   "mode": "always",
   "permissions": ["read", "apply", "network"],
   "check": true,
+  "on_remove": true,
   "settings": [
-    {"key": "pair", "label": "Pair with", "type": "choice", "options_from": "devices", "help": "Syncs with your own devices on the same network or over Tailscale, with no server. Press refresh and pick the other device on both, if the codes match. None unpairs."}
+    { "key": "pair", "label": "Pair with", "type": "choice", "options_from": "devices",
+      "help": "Syncs with your own devices on the same network or over Tailscale, with no server. Press refresh and pick the other device on both, if the codes match. None unpairs." }
   ],
   "contract": 1
 }

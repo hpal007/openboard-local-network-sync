@@ -381,7 +381,7 @@ fn a_copy_of_the_board_and_one_put_back_from_a_backup_are_named() {
     assert_eq!(air.seen(), before);
 }
 
-/// Test Connection runs beside the connector that's on, and finds it on the network too.
+/// Validate runs beside the connector that's on, and finds it on the network too.
 #[test]
 fn a_check_that_reaches_this_device_itself_is_no_problem() {
     let mac = Device::new(&folder(), "mac");

@@ -1,73 +1,88 @@
-# Local Network Sync for OpenBoard
+# Local Network Sync
 
-A connector that keeps [OpenBoard](https://github.com/igorsyrbu/openboard) the same on your own
-devices. They find each other on the local network or over Tailscale and swap changes directly. No
-account, no server, no bucket.
+Syncs your [OpenBoard](https://github.com/igorsyrbu/openboard) boards directly between your own
+devices, over the local network or Tailscale. No account, no server, no bucket. Everything is
+encrypted with a key that only your paired devices have.
 
-Works on macOS. It should build on Linux, which hasn't been tried. Not for Windows yet.
+It's an OpenBoard connector: a separate program that uses only the `openboard` command, so the app
+itself stays local-only. Needs OpenBoard 0.2.0 or newer. Works on macOS. Linux should work but
+hasn't been tried, and there is no Windows version yet.
 
-## Set up
+## What it does
 
-1. Build it (needs Rust): `./build.sh`
-2. Add it on each device: `openboard connector add dist/device-sync`, or in Settings › Connectors.
-3. Turn it on, on both devices. If macOS asks whether OpenBoard may find devices on your local
-   network, allow it. You can change it in System Settings › Privacy & Security › Local Network.
-4. On each device, press the refresh button beside **Pair with** and pick the other one. Pick it only
-   if it has the same six-digit code on both.
+While it's on, each device:
 
-Devices have to be on the same network to pair; after that they also sync over Tailscale. To add a
-third, pair it with any one that's paired already. Choose **None** to unpair a device.
+1. **Finds** your other devices with Bonjour (mDNS) on the local network, and over Tailscale if it's
+   running.
+2. **Sends** what changed since they last met (`openboard changes`).
+3. **Receives** what changed there and applies it (`openboard apply`). For each field the newest edit
+   wins; the other edits are kept in History.
 
-The connector shows as running all the time: it waits for edits and uses next to nothing. **Stop** only
-restarts it (OpenBoard starts an always-on connector again); to stop syncing, turn its **On** switch off.
+An edit takes about two seconds to arrive. A device that was off catches up when it's back, and
+changes travel through whichever devices are on.
 
-OpenBoard has to be running for a device to sync. An edit takes about two seconds to arrive. A device
-that was off catches up when it's back. Devices needn't all be on at once: changes travel through
-whichever ones are.
+What doesn't sync: app settings, repository paths, claim keys, and each connector's settings and
+secrets. These stay on each device.
 
-## What it does with your edits
+## Set it up
 
-OpenBoard does the merging (`openboard apply`): the newest edit of each field wins, and the one that
-lost stays in the task's History. So a title changed here and notes changed there both survive.
+You need Rust to build it. On each device:
 
-- A task deleted on one device is archived on the others.
-- A task deleted here and edited there *later* stays, on every device.
-
-## Privacy
-
-- Devices prove they have the key before anything about your board is read or sent, and everything is
-  encrypted with it (ChaCha20-Poly1305, new keys for each connection).
-- Paired devices announce only a random name and a hash that changes every hour.
-- On Tailscale it calls only your own devices: not a coworker's, not a shared one, not a tagged server.
-- The key is made when two devices pair and never shown. Nobody on the network can pair with your
-  device unless you pick them. Someone who puts themselves between your devices shows a different code
-  on each.
-- While a device isn't paired, others on the same network that also run this can see its name. Once
-  paired, they can't.
-- Anyone with the key can read and change your board. It's kept in an item of its own in the Keychain.
-  Choosing None removes it from that device only; to lock a lost device out, choose None on all the
-  others and pair them again.
-- Old traffic isn't protected if the key gets out later: someone who recorded it could then read it.
-
-It listens on TCP port 47322.
-
-## Limits
-
-- Devices need the same OpenBoard data format. After an update that changes it, the status line says
-  where to update.
-- OpenBoard can leave two things different after devices were apart: the order of cards both added to
-  one lane, until someone reorders it, and the keys of two projects made with the same key.
-- **A board put back from a Time Machine copy, or copied to another computer as a file,** can't sync:
-  it would reuse numbers the others have seen. The status line says so. On that device, quit
-  OpenBoard, move `OpenBoard.sqlite` (and `-wal`, `-shm`) out of its folder, open OpenBoard again, and
-  turn the connector on: it gets everything from the others. Edits made only on the moved file are
-  not brought over.
-
-## Tests
-
-They sync throwaway data files with the real `openboard` command, over this computer's own loopback:
-
+```bash
+git clone https://github.com/hpal007/openboard-local-network-sync
+cd openboard-local-network-sync
+./build.sh
+openboard connector add dist/device-sync --yes
+openboard connector enable device-sync
 ```
+
+Then pair them, on the same network:
+
+1. If macOS asks whether OpenBoard may find devices on your local network, allow it. To change it
+   later: System Settings › Privacy & Security › Local Network.
+2. On both devices, open Settings › Connectors and press refresh beside **Pair with**.
+3. Pick the other device on both, only if both show the same six-digit code.
+
+To add a third device, pair it with any paired one. Choose **None** to unpair a device. Validate says
+which devices it reached.
+
+## Good to know
+
+- **Stop only restarts it.** To stop syncing, turn its **On** switch off.
+- **OpenBoard has to be open**, or `openboard connector serve` running, on both devices.
+- **A task deleted on one device is archived on the others.** If it was edited elsewhere after that,
+  it stays on every device.
+- **Update OpenBoard on all devices together.** Devices with different data formats don't sync, and
+  the status line says which one to update.
+- **Two things can stay different** after devices were apart: the order of cards that both added to
+  one lane, until someone reorders it, and the keys of two projects made with the same key.
+- **A board restored from a backup, or copied from another computer as a file,** can't sync, and the
+  status line says so. On that device, quit OpenBoard, move `OpenBoard.sqlite` (and `-wal`, `-shm`)
+  out of its folder, open OpenBoard, and turn the connector on. It gets everything from the others;
+  edits made only in the moved file are not brought over.
+- **Removing or resetting the connector** unpairs this device and deletes its key. The board stays.
+- **Lost a device?** Choose None on all the others, then pair them again. That makes a new key.
+- **Logs.** `openboard connector log device-sync`.
+
+## Security
+
+- Pairing is an X25519 key exchange. The six-digit code is different on each device if someone is in
+  between, and nobody can pair unless you pick them.
+- Every connection proves both sides have the key before anything about your board is read or sent,
+  and uses new ChaCha20-Poly1305 keys.
+- The key is in the Keychain (Secret Service on Linux). Anyone who has it can read and change your
+  board, and could read traffic they recorded earlier.
+- Paired devices announce only a random name and a hash, new every hour. An unpaired one tells its
+  name to others on the network that run this.
+- On Tailscale it calls only your own devices, not shared or tagged ones.
+- It listens on TCP port 47322.
+
+## Test
+
+The tests sync throwaway boards over loopback with the real `openboard` command. They need
+OpenBoard's sample data:
+
+```bash
 SAMPLE=…/openboard/samples/sample-data.json cargo test
 ```
 

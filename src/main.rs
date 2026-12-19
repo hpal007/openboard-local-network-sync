@@ -12,12 +12,14 @@ mod tests;
 mod wire;
 
 use std::io::Read;
+use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
 use board::Board;
+use keep::Keep;
 use service::Service;
 
 /// A line for OpenBoard (a status, an error).
@@ -64,7 +66,13 @@ fn main() -> ExitCode {
                 say(json!({ "options": options }));
             })
         }
-        _ => Err(("OpenBoard runs this: run, check, or options devices.".into(), None)),
+        // Before it's removed or reset. OpenBoard doesn't know of the key, so it wouldn't delete it.
+        ["remove"] => open().and_then(|(board, folder)| {
+            Keep::new(&board.device, &folder).clear().map_err(|e| (e, None))?;
+            say(json!({ "status": "Unpaired this device" }));
+            Ok(())
+        }),
+        _ => Err(("OpenBoard runs this: run, check, options devices, or remove.".into(), None)),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -82,12 +90,17 @@ fn set_up() -> Result<std::sync::Arc<Service>, Problem> {
     let mut input = String::new();
     std::io::stdin().read_to_string(&mut input).map_err(|e| (e.to_string(), None))?;
     let input: Value = serde_json::from_str(&input).unwrap_or_default();
-    let settings = &input["settings"];
+    let picked = input["settings"]["pair"].as_str().unwrap_or_default();
+    let (board, folder) = open()?;
+    Service::new(board, &folder, &computer_name(), picked).map_err(|e| (e, None))
+}
+
+/// The board, and this connector's own folder.
+fn open() -> Result<(Board, PathBuf), Problem> {
     let place = |variable| std::env::var_os(variable).ok_or_else(|| (format!("{variable} isn't set."), None));
     let board = Board::open(place("OPENBOARD")?.into(), place("OPENBOARD_STORE")?.into()).map_err(|e| (e, None))?;
-    let picked = settings["pair"].as_str().unwrap_or_default();
     let folder = std::env::current_dir().map_err(|e| (e.to_string(), None))?;
-    Service::new(board, &folder, &computer_name(), picked).map_err(|e| (e, None))
+    Ok((board, folder))
 }
 
 fn computer_name() -> String {
