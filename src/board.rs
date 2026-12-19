@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{log, now_ms};
 
-const ME: &str = "device-sync";
+const ME: &str = "local-network-sync";
 /// How much goes over in one exchange; the rest follows in the next.
 const BATCH_LINES: usize = 2000;
 const BATCH_BYTES: usize = 32 << 20;

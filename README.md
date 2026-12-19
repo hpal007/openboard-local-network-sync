@@ -32,8 +32,8 @@ You need Rust to build it. On each device:
 git clone https://github.com/hpal007/openboard-local-network-sync
 cd openboard-local-network-sync
 ./build.sh
-openboard connector add dist/device-sync --yes
-openboard connector enable device-sync
+openboard connector add dist/local-network-sync --yes
+openboard connector enable local-network-sync
 ```
 
 Then pair them, on the same network:
@@ -62,7 +62,7 @@ which devices it reached.
   edits made only in the moved file are not brought over.
 - **Removing or resetting the connector** unpairs this device and deletes its key. The board stays.
 - **Lost a device?** Choose None on all the others, then pair them again. That makes a new key.
-- **Logs.** `openboard connector log device-sync`.
+- **Logs.** `openboard connector log local-network-sync`.
 
 ## Security
 

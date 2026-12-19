@@ -30,7 +30,7 @@ fn openboard() -> PathBuf {
 }
 
 fn folder() -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("device-sync-test-{}", crate::random_name()));
+    let folder = std::env::temp_dir().join(format!("local-network-sync-test-{}", crate::random_name()));
     std::fs::create_dir_all(&folder).unwrap();
     folder
 }

@@ -1,10 +1,10 @@
 {
-  "id": "device-sync",
+  "id": "local-network-sync",
   "name": "Local Network Sync",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "author": "Harishchandra Pal",
   "homepage": "https://github.com/hpal007/openboard-local-network-sync",
-  "run": { "macos": "bin/device-sync", "linux": "bin/device-sync" },
+  "run": { "macos": "bin/local-network-sync", "linux": "bin/local-network-sync" },
   "mode": "always",
   "permissions": ["read", "apply", "network"],
   "check": true,

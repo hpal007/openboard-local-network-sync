@@ -1,6 +1,6 @@
 [package]
-name = "device-sync"
-version = "0.2.3"
+name = "local-network-sync"
+version = "0.3.0"
 edition = "2024"
 license = "MIT"
 description = "An OpenBoard connector that syncs boards between your own devices, directly."

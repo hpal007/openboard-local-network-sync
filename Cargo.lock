@@ -374,20 +374,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "device-sync"
-version = "0.2.3"
-dependencies = [
- "chacha20poly1305",
- "getrandom 0.3.4",
- "keyring",
- "mdns-sd",
- "serde",
- "serde_json",
- "sha2",
- "x25519-dalek",
-]
-
-[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -708,6 +694,20 @@ name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
+
+[[package]]
+name = "local-network-sync"
+version = "0.3.0"
+dependencies = [
+ "chacha20poly1305",
+ "getrandom 0.3.4",
+ "keyring",
+ "mdns-sd",
+ "serde",
+ "serde_json",
+ "sha2",
+ "x25519-dalek",
+]
 
 [[package]]
 name = "lock_api"
